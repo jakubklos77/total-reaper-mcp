@@ -11,15 +11,26 @@ import json
 import logging
 import os
 import random
+import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-BRIDGE_DIR = Path(os.environ.get(
-    "REAPER_MCP_BRIDGE_DIR",
-    os.path.expanduser("~/Library/Application Support/REAPER/Scripts/mcp_bridge_data")))
+
+def _default_bridge_dir() -> str:
+    """REAPER's default resource path + Scripts/mcp_bridge_data, per platform."""
+    if sys.platform == "darwin":
+        res = "~/Library/Application Support/REAPER"
+    elif sys.platform == "win32":
+        res = os.path.join(os.environ.get("APPDATA", "~"), "REAPER")
+    else:
+        res = os.path.join(os.environ.get("XDG_CONFIG_HOME", "~/.config"), "REAPER")
+    return os.path.expanduser(os.path.join(res, "Scripts", "mcp_bridge_data"))
+
+
+BRIDGE_DIR = Path(os.environ.get("REAPER_MCP_BRIDGE_DIR") or _default_bridge_dir())
 
 
 class ReaperFileBridge:

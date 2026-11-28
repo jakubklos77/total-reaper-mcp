@@ -2,7 +2,7 @@
 Live tests against a running REAPER.  Run:  pytest tests/live --live
 
 The server is started with $REAPER_MCP_LAUNCHER (any command that runs `python -m server.app`
-with stdio, e.g. an ssh wrapper), default: python -m server.app in this repo.
+with stdio, e.g. a wrapper script), default: python -m server.app in this repo.
 All tests run in a fresh SCRATCH PROJECT TAB which is saved to <REAPER resource>/mcp_live_test.rpp
 and closed afterwards; the user's tabs are never modified.
 """

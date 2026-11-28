@@ -45,14 +45,27 @@ See [docs/REDESIGN.md](docs/REDESIGN.md) for the design.
 1. **Bridge in REAPER.** Copy or symlink `lua/mcp_bridge.lua` into REAPER's `Scripts` folder. Load it with
    *Actions → Show action list → New action → Load ReaScript*, then run it. You can add it to
    `__startup.lua` so it runs at every start. It creates `Scripts/mcp_bridge_data/`.
-2. **Server.** Run `uv venv && uv pip install -e .`, then point your MCP client at
-   `python -m server.app`. Set `REAPER_MCP_BRIDGE_DIR` to the bridge folder from step 1.
-   ```json
-   {"mcpServers": {"reaper": {"command": "/path/to/.venv/bin/python", "args": ["-m", "server.app"],
-     "cwd": "/path/to/repo", "env": {"REAPER_MCP_BRIDGE_DIR": "/path/to/REAPER/Scripts/mcp_bridge_data"}}}}
+2. **Server.** Create a venv in the repo and install the package. You need MCP SDK 1.x, because the
+   server uses `mcp.server.fastmcp`, which 2.x removed.
+   ```bash
+   python3 -m venv venv
+   venv/bin/pip install -e '.[test]' 'mcp<2'
    ```
-   If REAPER runs on another machine, start the server there over SSH; see
-   [run_reaper_mcp.md](run_reaper_mcp.md).
+   Point your MCP client at `venv/bin/python -m server.app`, run from the repo folder:
+   ```json
+   {"mcpServers": {"reaper": {"command": "/path/to/repo/venv/bin/python", "args": ["-m", "server.app"],
+     "cwd": "/path/to/repo"}}}
+   ```
+   The server finds the bridge folder in REAPER's default resource path (`~/.config/REAPER` on Linux,
+   `~/Library/Application Support/REAPER` on macOS, `%APPDATA%\REAPER` on Windows). For a portable
+   install or a custom resource path (*Options → Show REAPER resource path*), set `REAPER_MCP_BRIDGE_DIR`
+   to `<resource path>/Scripts/mcp_bridge_data`.
+
+   Check it with an MCP handshake, which doesn't need REAPER. It prints one line of JSON with `"serverInfo"`:
+   ```bash
+   printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}' \
+     | venv/bin/python -m server.app 2>/dev/null
+   ```
 
 Environment variables:
 

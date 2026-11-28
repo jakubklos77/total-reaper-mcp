@@ -5,7 +5,8 @@ Curated domain tools (see docs/REDESIGN.md) talking to lua/mcp_bridge.lua inside
 the file bridge. Run: python -m server.app   (stdio transport)
 
 Env:
-  REAPER_MCP_BRIDGE_DIR  bridge directory shared with REAPER (REAPER/Scripts/mcp_bridge_data)
+  REAPER_MCP_BRIDGE_DIR  bridge directory shared with REAPER; default <REAPER resource path>/Scripts/mcp_bridge_data
+                         (~/.config/REAPER on Linux, ~/Library/Application Support/REAPER on macOS, %APPDATA%\\REAPER on Windows)
   REAPER_MCP_DOMAINS     optional comma list to restrict domains, e.g. "track,midi,tempo"
   REAPER_MCP_TIMEOUT     seconds to wait for REAPER per call (default 15)
 """
