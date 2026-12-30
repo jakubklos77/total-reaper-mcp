@@ -1587,17 +1587,45 @@ H.fx_list = function(p)
     return {fx = list(out)}
 end
 
+-- How well a plugin name matches: all words must occur (any order); nil = no match.
+-- Best first: exact name, name starting with the query, query as one phrase, separate words.
+local function fx_match_score(name, query, words)
+    local lname = name:lower()
+    local bare = lname:gsub("^%w+: ", ""):gsub("%s*%b()%s*$", "")      -- "VST3: ReaEQ (Cockos)" -> "reaeq"
+    local score = 0
+    for _, w in ipairs(words) do
+        if not lname:find(w, 1, true) then return nil end
+        if bare:find(w, 1, true) then score = score + 1 end
+    end
+    if bare == query then return score + 3000 end
+    if bare:sub(1, #query) == query then return score + 2000 end
+    if lname:find(query, 1, true) then return score + 1000 end
+    return score
+end
+
 H.fx_installed = function(p)
-    local f = p.filter and p.filter:lower()
-    local out, i = {}, 0
+    local words = {}
+    for w in (p.filter or ""):lower():gmatch("%S+") do words[#words + 1] = w end
+    local query = table.concat(words, " ")
+    local found, i = {}, 0
     while true do
         local ok, name, ident = reaper.EnumInstalledFX(i)
         if not ok then break end
-        if not f or name:lower():find(f, 1, true) then out[#out + 1] = {name = name, ident = ident} end
+        local score = fx_match_score(name, query, words)
+        if score then found[#found + 1] = {name = name, ident = ident, score = score, i = i} end
         i = i + 1
-        if #out >= opt(p.limit, 200) then break end
     end
-    return {plugins = list(out), total_scanned = i}
+    if #words > 0 then
+        table.sort(found, function(a, b)
+            if a.score ~= b.score then return a.score > b.score end
+            return a.i < b.i
+        end)
+    end
+    local out = {}
+    for k = 1, math.min(#found, opt(p.limit, 200)) do
+        out[k] = {name = found[k].name, ident = found[k].ident}
+    end
+    return {plugins = list(out), total_matches = #found, total_scanned = i}
 end
 
 H.fx_add = function(p)
@@ -2196,6 +2224,104 @@ H.action_state = function(p)
 end
 
 end
+-- >>> 95_script.lua
+do
+-- execute_lua: run a whole Lua script in one call and one undo step.
+-- The restrictions below keep the bridge alive (no dialogs, no endless loops, no deferred code).
+-- They are NOT a security sandbox: scripts are trusted as much as reaper_api calls are.
+
+local DIALOG = "it can open a dialog, which would freeze the bridge"
+local DEFER = "code must finish within the call"
+local PROCESS = "it starts programs outside REAPER"
+local BLOCKED = {
+    MB = DIALOG, ShowMessageBox = DIALOG, GetUserInputs = DIALOG, GetUserFileNameForRead = DIALOG,
+    GR_SelectColor = DIALOG, DoActionShortcutDialog = DIALOG, EditTempoTimeSigMarker = DIALOG,
+    Main_SaveProject = DIALOG .. " - use project_save", Main_openProject = DIALOG,
+    defer = DEFER, runloop = DEFER, atexit = DEFER,
+    ExecProcess = PROCESS, CF_ShellExecute = PROCESS,
+}
+
+-- Actions named "...": open a dialog. "File: ..." actions save, open, close, render or quit,
+-- and may prompt even without the dots.
+local function check_action(id)
+    local name = reaper.kbd_getTextFromCmd(id, reaper.SectionFromUniqueID(0)) or ""
+    local lname = name:lower()
+    if lname:find("...", 1, true) or (lname:find("^file:") and lname ~= "file: new project tab") then
+        fail("action %s '%s' is blocked in execute_lua: %s", tostring(id), name, DIALOG)
+    end
+end
+
+local SAFE_REAPER = setmetatable({}, {
+    __index = function(_, k)
+        local why = BLOCKED[k] or (type(k) == "string" and k:find("^JS_Dialog_") and DIALOG)
+        if why then fail("reaper.%s is blocked in execute_lua: %s", k, why) end
+        if k == "Main_OnCommand" or k == "Main_OnCommandEx" then
+            return function(id, ...)
+                check_action(id)
+                return reaper[k](id, ...)
+            end
+        end
+        return reaper[k]
+    end,
+    __newindex = function() fail("the reaper table is read-only in execute_lua") end,
+})
+
+local function copy(t)
+    local c = {}
+    for k, v in pairs(t) do c[k] = v end
+    return c
+end
+
+-- Library tables are copied, so a script can't change them for the bridge itself.
+local function new_env(output, clock)
+    return {
+        reaper = SAFE_REAPER, math = copy(math), string = copy(string), table = copy(table), utf8 = copy(utf8),
+        pairs = pairs, ipairs = ipairs, next = next, select = select, type = type,
+        tonumber = tonumber, tostring = tostring, setmetatable = setmetatable, getmetatable = getmetatable,
+        pcall = function(...)       -- a script must not be able to swallow the time limit
+            local res = table.pack(pcall(...))
+            if clock.expired then error(clock.expired, 0) end
+            return table.unpack(res, 1, res.n)
+        end,
+        error = error, assert = assert, list = list,
+        print = function(...)
+            local parts = table.pack(...)
+            for i = 1, parts.n do parts[i] = tostring(parts[i]) end
+            output[#output + 1] = table.concat(parts, "\t")
+        end,
+    }
+end
+
+H.execute_lua = function(p)
+    if type(p.code) ~= "string" or p.code == "" then fail("code is required") end
+    local output, clock = {}, {}
+    local chunk, err = load(p.code, "=script", "t", new_env(output, clock))
+    if not chunk then fail("Lua syntax error: %s", tostring(err)) end
+
+    local limit = opt(p.time_limit, 10)
+    local function run()
+        local deadline = reaper.time_precise() + limit
+        debug.sethook(function()
+            if reaper.time_precise() > deadline then
+                clock.expired = string.format("script stopped after %g s", limit)
+                error(clock.expired, 0)
+            end
+        end, "", 100000)
+        local res = table.pack(pcall(chunk))
+        debug.sethook()
+        if not res[1] then
+            local msg = "Lua error: " .. tostring(res[2])
+            if p.undo ~= false then msg = msg .. " (changes made before the error remain; project_undo reverts them)" end
+            if #output > 0 then msg = msg .. "\nprinted:\n" .. table.concat(output, "\n") end
+            error(msg, 0)
+        end
+        return {ret = json_array(table.move(res, 2, res.n, 1, {}), res.n - 1), output = list(output)}
+    end
+    if p.undo == false then return run() end
+    return undoable(p.undo_label or "Lua script", run)
+end
+
+end
 -- >>> 99_main.lua
 -- REAPER MCP bridge - request loop. Source file; bundled by scripts/build_bridge.py.
 
@@ -2258,7 +2384,8 @@ local function process_requests()
                 response = handle(request)
             end)
             if not ok then response = {ok = false, error = tostring(err)} end
-            local out = encode_json(response)
+            local encoded, out = pcall(encode_json, response)   -- e.g. a script returned a cyclic table
+            if not encoded then out = encode_json({ok = false, error = "result can't be sent as JSON: " .. tostring(out)}) end
             if DEBUG then reaper.ShowConsoleMsg("MCP -> " .. out:sub(1, 300) .. "\n") end
             write_file(resp_path, out)
         end

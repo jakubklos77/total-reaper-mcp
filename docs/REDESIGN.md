@@ -53,7 +53,7 @@ MCP client ──stdio──> server (Python, FastMCP) ──files──> lua/mc
 | routing | `send_list`, `send_create`, `send_set`, `send_delete` |
 | render | `render_project`, `track_freeze`, `track_unfreeze` |
 | action | `action_run`, `action_find`, `action_state` |
-| api | `reaper_api` (call any ReaScript function; pointers come back as handles and can be passed back), `ping` |
+| api | `reaper_api` (call any ReaScript function; pointers come back as handles and can be passed back), `execute_lua` (run a whole script in one undo step), `ping` |
 
 Every domain has live tests (tests/live). Rules learned while testing: never trigger a modal dialog
 (close/overwrite/save-as prompts block the bridge), and report REAPER options that change behaviour

@@ -59,7 +59,8 @@ local function process_requests()
                 response = handle(request)
             end)
             if not ok then response = {ok = false, error = tostring(err)} end
-            local out = encode_json(response)
+            local encoded, out = pcall(encode_json, response)   -- e.g. a script returned a cyclic table
+            if not encoded then out = encode_json({ok = false, error = "result can't be sent as JSON: " .. tostring(out)}) end
             if DEBUG then reaper.ShowConsoleMsg("MCP -> " .. out:sub(1, 300) .. "\n") end
             write_file(resp_path, out)
         end

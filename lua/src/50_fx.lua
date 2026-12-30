@@ -45,17 +45,45 @@ H.fx_list = function(p)
     return {fx = list(out)}
 end
 
+-- How well a plugin name matches: all words must occur (any order); nil = no match.
+-- Best first: exact name, name starting with the query, query as one phrase, separate words.
+local function fx_match_score(name, query, words)
+    local lname = name:lower()
+    local bare = lname:gsub("^%w+: ", ""):gsub("%s*%b()%s*$", "")      -- "VST3: ReaEQ (Cockos)" -> "reaeq"
+    local score = 0
+    for _, w in ipairs(words) do
+        if not lname:find(w, 1, true) then return nil end
+        if bare:find(w, 1, true) then score = score + 1 end
+    end
+    if bare == query then return score + 3000 end
+    if bare:sub(1, #query) == query then return score + 2000 end
+    if lname:find(query, 1, true) then return score + 1000 end
+    return score
+end
+
 H.fx_installed = function(p)
-    local f = p.filter and p.filter:lower()
-    local out, i = {}, 0
+    local words = {}
+    for w in (p.filter or ""):lower():gmatch("%S+") do words[#words + 1] = w end
+    local query = table.concat(words, " ")
+    local found, i = {}, 0
     while true do
         local ok, name, ident = reaper.EnumInstalledFX(i)
         if not ok then break end
-        if not f or name:lower():find(f, 1, true) then out[#out + 1] = {name = name, ident = ident} end
+        local score = fx_match_score(name, query, words)
+        if score then found[#found + 1] = {name = name, ident = ident, score = score, i = i} end
         i = i + 1
-        if #out >= opt(p.limit, 200) then break end
     end
-    return {plugins = list(out), total_scanned = i}
+    if #words > 0 then
+        table.sort(found, function(a, b)
+            if a.score ~= b.score then return a.score > b.score end
+            return a.i < b.i
+        end)
+    end
+    local out = {}
+    for k = 1, math.min(#found, opt(p.limit, 200)) do
+        out[k] = {name = found[k].name, ident = found[k].ident}
+    end
+    return {plugins = list(out), total_matches = #found, total_scanned = i}
 end
 
 H.fx_add = function(p)

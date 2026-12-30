@@ -40,10 +40,10 @@ async def fx_list(
 
 @read
 async def fx_installed(
-    filter: Annotated[Optional[str], Field(description="Case-insensitive part of the plugin name, e.g. 'reverb', 'ReaEQ', 'Pianoteq'")] = None,
+    filter: Annotated[Optional[str], Field(description="Words that must all occur in the name or developer, any order and case, e.g. 'reverb', 'cockos eq'")] = None,
     limit: Annotated[int, Field(description="Maximum results")] = 200,
 ) -> dict:
-    """Search installed plugins (VST/VST3/CLAP/AU/JS...). `name` is what fx_add accepts."""
+    """Search installed plugins (VST/VST3/CLAP/AU/JS...), best match first. `name` is what fx_add accepts."""
     return await rcall("fx_installed", filter=filter, limit=limit)
 
 

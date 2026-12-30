@@ -2,7 +2,8 @@
 
 An MCP server that lets AI assistants (Claude Code, Claude Desktop, any MCP client) work in a
 running [REAPER](https://www.reaper.fm/). It offers about 95 curated tools across 14 domains, every one
-tested against a real REAPER, plus a `reaper_api` passthrough to the whole ReaScript API.
+tested against a real REAPER, plus a `reaper_api` passthrough to the whole ReaScript API
+and `execute_lua` for whole scripts.
 
 ```
 MCP client ──stdio──► server (Python) ──JSON files──► lua/mcp_bridge.lua (inside REAPER)
@@ -25,7 +26,7 @@ MCP client ──stdio──► server (Python) ──JSON files──► lua/mc
 | routing | `send_list` `send_create` `send_set` `send_delete` |
 | render | `render_project` `track_freeze` `track_unfreeze` |
 | action | `action_find` `action_run` `action_state` |
-| api | `reaper_api` `ping` |
+| api | `reaper_api` `execute_lua` `ping` |
 
 Conventions:
 
@@ -37,6 +38,8 @@ Conventions:
   - Closing a modified tab is refused instead of prompting.
   - Rendering refuses to overwrite an existing file unless you pass `overwrite`.
   - Saving never opens a Save As dialog.
+  - `execute_lua` blocks the API functions and actions known to open dialogs. Third-party scripts and actions
+    can still open one. It is not a security sandbox, so only run code you trust.
 
 See [docs/REDESIGN.md](docs/REDESIGN.md) for the design.
 
@@ -45,11 +48,11 @@ See [docs/REDESIGN.md](docs/REDESIGN.md) for the design.
 1. **Bridge in REAPER.** Copy or symlink `lua/mcp_bridge.lua` into REAPER's `Scripts` folder. Load it with
    *Actions → Show action list → New action → Load ReaScript*, then run it. You can add it to
    `__startup.lua` so it runs at every start. It creates `Scripts/mcp_bridge_data/`.
-2. **Server.** Create a venv in the repo and install the package. You need MCP SDK 1.x, because the
+2. **Server.** Create a venv in the repo and install the package. It pins MCP SDK 1.x, because the
    server uses `mcp.server.fastmcp`, which 2.x removed.
    ```bash
    python3 -m venv venv
-   venv/bin/pip install -e '.[test]' 'mcp<2'
+   venv/bin/pip install -e '.[test]'
    ```
    Point your MCP client at `venv/bin/python -m server.app`, run from the repo folder:
    ```json

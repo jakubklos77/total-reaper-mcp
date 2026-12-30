@@ -33,6 +33,11 @@ def _default_bridge_dir() -> str:
 BRIDGE_DIR = Path(os.environ.get("REAPER_MCP_BRIDGE_DIR") or _default_bridge_dir())
 
 
+def call_timeout() -> float:
+    """Seconds to wait for REAPER per call."""
+    return float(os.environ.get("REAPER_MCP_TIMEOUT", "15"))
+
+
 class ReaperFileBridge:
     def __init__(self, bridge_dir: Path = BRIDGE_DIR):
         self.bridge_dir = bridge_dir
@@ -61,7 +66,7 @@ class ReaperFileBridge:
         tmp.write_text(json.dumps({"id": rid, "func": func, "args": args or []}), encoding="utf-8")
         os.replace(tmp, request)
 
-        timeout = float(os.environ.get("REAPER_MCP_TIMEOUT", "15"))
+        timeout = call_timeout()
         deadline = time.monotonic() + timeout
         delay = 0.005
         while time.monotonic() < deadline:

@@ -94,3 +94,22 @@ def test_actions(r):
     assert r("action_state", command=40364)["state"] == before
     with pytest.raises(ToolError, match="unknown named command"):
         r("action_run", command="_NO_SUCH_COMMAND_XYZ")
+
+
+def test_execute_lua(r):
+    out = r("execute_lua", undo_label="two tracks", code="""
+        for i = 0, 1 do
+            reaper.InsertTrackAtIndex(i, false)
+            reaper.GetSetMediaTrackInfo_String(reaper.GetTrack(0, i), "P_NAME", "T" .. i, true)
+        end
+        print("done")
+        return reaper.CountTracks(0)""")
+    assert out["ret"] == [2] and out["output"] == ["done"]
+    assert [t["name"] for t in r("track_list")["tracks"]] == ["T0", "T1"]
+    assert "two tracks" in r("project_undo")["undone"]          # one undo step for the whole script
+    assert r("track_list")["tracks"] == []
+    with pytest.raises(ToolError, match="blocked in execute_lua"):
+        r("execute_lua", code="reaper.Main_OnCommand(40022, 0)")
+    with pytest.raises(ToolError, match="stopped after"):
+        r("execute_lua", code="while true do end")
+    assert r("ping")["version"]
